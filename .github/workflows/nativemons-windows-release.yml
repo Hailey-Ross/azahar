@@ -122,6 +122,8 @@ jobs:
       CCACHE_SLOPPINESS: time_macros
       OS: linux
       TARGET: appimage
+      # FindFFmpeg links every FFmpeg library it finds; libavdevice (unused) needs the system's JACK.
+      LDFLAGS: -Wl,--as-needed
     steps:
       - uses: actions/checkout@v6
         with:
@@ -147,6 +149,12 @@ jobs:
           ls build/bundle/*.AppImage
           cp "$(ls build/bundle/*.AppImage | head -1)" dist/azahar-nativemons-linux-x64.AppImage
           chmod +x dist/azahar-nativemons-linux-x64.AppImage
+          # Nothing in it may need JACK, which AppImages never bundle (players without it couldn't start it).
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/azahar-nativemons-linux-x64.AppImage" --appimage-extract >/dev/null)
+          bad=0; for f in $(find "$RUNNER_TEMP/squashfs-root/usr" -type f \( -name '*.so*' -o -perm -u+x \)); do
+            if readelf -d "$f" 2>/dev/null | grep -q 'NEEDED.*libjack'; then echo "needs JACK: $f"; bad=1; fi
+          done; [ $bad = 0 ]
+          rm -rf "$RUNNER_TEMP/squashfs-root"
           ls -la dist
       - uses: actions/upload-artifact@v7
         with:
